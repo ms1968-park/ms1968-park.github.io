@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Park Misun — PM</title>
+  <rect width="64" height="64" rx="12" fill="#18283d"/>
+  <path d="M11 46V18h9c7 0 11 4 11 11s-4 11-11 11h-3" fill="none" stroke="#e2b96f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 46V18l9 15 9-15v28" fill="none" stroke="#e2b96f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
