@@ -143,6 +143,67 @@
 - 첫 화면 헤드라인을 '평생학습자'로 다듬고, 1994–2000 경력 직함을 '변호사'로 수정했습니다. 첫 화면 버튼 문구는 '개인적 도전'을 유지합니다.
 - 작업 브랜치: `fix/scroll-behavior` (PR #7). 문구 수정 2건은 main에 직접 반영했습니다.
 
+### 주요 코드
+
+**1. 스크롤 앵커링 끄기** (`css/style.css`)
+새로고침하면 브라우저(Chrome)는 화면의 기준 요소를 잡아 위치를 맞춥니다. 그런데 지연 로딩 이미지 때문에 기준을 잘못 잡아 맨 아래로 갔다가 돌아오는 현상이 생겨서, 이 기능을 끕니다.
+
+```css
+html {
+  scroll-behavior: auto;      /* 부드러운 스크롤은 CSS가 아니라 JS에서 메뉴 클릭 때만 적용 */
+  scroll-padding-top: 24px;
+  overflow-anchor: none;      /* 스크롤 앵커링 비활성화 */
+}
+```
+
+**2. 이미지 자리 미리 잡기** (`index.html`, `css/style.css`)
+이미지에 원본 크기(`width`·`height`)를 적어 두면, 브라우저가 불러오기 전에도 그 비율만큼 자리를 비워 둡니다. 그래서 이미지가 나타나도 아래 내용이 밀리지 않습니다.
+
+```html
+<img width="843" height="1068" loading="lazy" src="img/innovation/order-menu.webp" alt="…"/>
+```
+
+```css
+/* 모바일에서 aspect-ratio:auto가 HTML 비율을 덮어써 높이가 0이 되던 문제 수정 */
+.workflow-art img { aspect-ratio: auto 1000 / 330; }
+```
+
+**3. 보던 위치 복원은 브라우저에 맡기기** (`js/main.js`)
+
+```js
+// 새로고침 시 보던 위치를 브라우저가 복원하도록 명시한다.
+if ('scrollRestoration' in history) history.scrollRestoration = 'auto';
+```
+
+**4. 주소창에 `#섹션` 남기지 않기** (`js/main.js`)
+주소에 `#섹션`이 남아 있으면 새로고침할 때 브라우저가 보던 위치 대신 그 섹션으로 이동합니다. 그래서 메뉴를 클릭하면 주소를 바꾸지 않고 직접 이동시키고, 외부에서 `#섹션` 주소로 들어온 경우에도 도착한 뒤 `#`을 지웁니다.
+
+```js
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');  // '움직임 줄이기' 설정
+const cleanUrl = () => history.replaceState(history.state, '', location.pathname + location.search);
+
+document.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', event => {
+  const id = decodeURIComponent(link.getAttribute('href').slice(1));
+  const target = id && document.getElementById(id);
+  if (!target) return;
+  event.preventDefault();                       // 주소창에 #이 붙지 않게 기본 이동을 막고
+  const behavior = reduceMotion.matches ? 'auto' : 'smooth';
+  if (id === 'header') window.scrollTo({ top: 0, behavior });
+  else target.scrollIntoView({ behavior });     // 직접 이동한다
+  // 키보드·화면낭독기 포커스도 목적지로 옮긴다.
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+  if (location.hash) cleanUrl();
+}));
+
+// 외부에서 #섹션 주소로 들어온 경우, 도착한 뒤 주소에서 #을 지운다.
+window.addEventListener('load', () => {
+  if (location.hash) cleanUrl();
+}, { once: true });
+```
+
+> 메뉴 클릭 시 이동 방식(`scrollIntoView`)은 v0.8.2에서 속도를 조절할 수 있는 직접 애니메이션으로 바뀌었습니다. 주소창에 `#`을 남기지 않는 방식은 그대로 유지합니다.
+
 ## v0.7.0 — 아이콘·글꼴·색상 디자인 개편
 
 - 선 아이콘 67개를 Tabler 아이콘으로 교체했습니다. 기술 스택 브랜드 로고는 유지합니다.
@@ -173,3 +234,113 @@
 - 새로고침할 때 구글 글꼴이 늦게 적용되면서 줄바꿈이 바뀌어 화면이 밀렸다 돌아오던 현상을 해결했습니다. 사이트에 쓰인 글자만 담은 글꼴 파일(약 100KB)을 사이트에 포함하고 가장 먼저 불러옵니다.
 - 이 글꼴 파일에 없는 글자는 구글 글꼴이 채우므로, 새 문구를 넣어도 글자가 깨지지 않습니다. 새 글자가 들어간 문구를 추가했다면 `python tools/build-font.py`로 글꼴 파일을 다시 만듭니다.
 - 작업 브랜치: `fix/scroll-speed` (PR #13).
+
+### 주요 코드
+
+**1. 속도를 정할 수 있는 스크롤 애니메이션** (`js/main.js`)
+브라우저 기본 부드러운 스크롤(`scrollIntoView({behavior:'smooth'})`)은 속도를 정할 수 없어서 먼 거리에서 느렸습니다. 그래서 매 화면 프레임(`requestAnimationFrame`)마다 위치를 직접 옮깁니다. 이동 시간은 거리에 비례해 0.35~0.9초 사이로 정합니다.
+
+```js
+function scrollToTarget(getTop){
+  stopScroll();
+  const from = window.scrollY;
+  const distance = getTop() - from;
+  // '움직임 줄이기' 설정이거나 거의 같은 자리면 바로 이동
+  if (reduceMotion.matches || Math.abs(distance) < 2) { window.scrollTo(0, getTop()); return; }
+  const duration = Math.min(900, Math.max(350, 350 + Math.abs(distance) * 0.12));
+  let start = 0;
+  const step = now => {
+    if (!start) start = now;
+    const t = Math.min(1, (now - start) / duration);         // 경과 시간 비율 0~1
+    // 목적지(getTop)는 매 프레임 다시 잰다: 지나가며 이미지가 불러와져 페이지가 길어져도 정확히 도착
+    window.scrollTo(0, from + (getTop() - from) * ease(t));
+    scrollAnim = t < 1 ? requestAnimationFrame(step) : 0;
+  };
+  scrollAnim = requestAnimationFrame(step);
+}
+```
+
+**2. 부드럽게 멈추는 감속 곡선** (`js/main.js`)
+CSS의 `cubic-bezier()`와 같은 곡선을 JS로 계산합니다. `(0.3, 0, 0.1, 1)`은 짧게 가속한 뒤, 이동 시간의 후반부 내내 천천히 감속해 목적지에 미끄러지듯 도착합니다.
+
+```js
+function cubicBezier(x1, y1, x2, y2){
+  const bez = (a, b, s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  const slope = (a, b, s) => 3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
+  return t => {
+    if (t <= 0 || t >= 1) return t <= 0 ? 0 : 1;
+    let s = t;                                    // 뉴턴법으로 x(s) = t 인 s를 찾는다
+    for (let i = 0; i < 8; i++) {
+      const d = slope(x1, x2, s);
+      if (Math.abs(d) < 1e-6) break;
+      s -= (bez(x1, x2, s) - t) / d;
+    }
+    return bez(y1, y2, Math.min(1, Math.max(0, s)));
+  };
+}
+const ease = cubicBezier(0.3, 0, 0.1, 1);         // 부드러운 출발, 길고 완만한 도착
+```
+
+**3. 방문자가 직접 스크롤하면 즉시 멈추기 / 기존과 같은 자리에 도착하기** (`js/main.js`)
+
+```js
+let scrollAnim = 0;
+const stopScroll = () => { if (scrollAnim) { cancelAnimationFrame(scrollAnim); scrollAnim = 0; } };
+['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(type =>
+  window.addEventListener(type, stopScroll, { passive: true }));
+
+// CSS의 scroll-padding-top(위쪽 여백)과 대상의 scroll-margin-top을 반영해
+// 기존 scrollIntoView와 같은 자리에 멈추게 한다.
+function scrollTargetTop(target){
+  const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const top = window.scrollY + target.getBoundingClientRect().top - pad - margin;
+  return Math.max(0, Math.min(max, Math.round(top)));
+}
+```
+
+메뉴 클릭 처리는 v0.6.4와 같고(주소창에 `#`을 남기지 않음), 이동하는 한 줄만 바뀌었습니다.
+
+```js
+// v0.6.4: target.scrollIntoView({ behavior });
+scrollToTarget(id === 'header' ? () => 0 : () => scrollTargetTop(target));
+```
+
+**4. 사이트 글꼴을 직접 포함하고 가장 먼저 불러오기** (`index.html`, `css/style.css`)
+구글 글꼴을 나중에 받아 오면 처음에는 다른 글꼴로 그려졌다가 바뀌면서 줄바꿈이 달라집니다. 사이트에 쓰인 글자만 담은 글꼴 파일을 미리 불러와(`preload`) 처음부터 제 글꼴로 그립니다.
+
+```html
+<!-- 사이트 글꼴은 미리 받아 둔다 -->
+<link rel="preload" href="fonts/noto-sans-kr.woff2" as="font" type="font/woff2" crossorigin=""/>
+<!-- 구글 글꼴은 없는 글자를 채우는 보조용: 화면 그리기를 막지 않게 불러온다 -->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..800&display=swap"
+      rel="stylesheet" media="print" onload="this.media='all'"/>
+```
+
+```css
+@font-face {
+  font-family: 'Noto Sans KR Site';
+  src: url(../fonts/noto-sans-kr.woff2) format('woff2');
+  font-weight: 400 800;          /* 가변 글꼴: 굵기 400~800 */
+  font-style: normal;
+  font-display: block;           /* 다른 글꼴로 먼저 그렸다가 바꾸지 않는다 */
+}
+body {
+  /* 사이트 글꼴 → 없는 글자는 구글 Noto Sans KR → 기기 기본 글꼴 */
+  font-family: 'Noto Sans KR Site', 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+}
+```
+
+**5. 쓰인 글자만 담은 글꼴 파일 만들기** (`tools/build-font.py`)
+원본 Noto Sans KR(약 10MB)에서 `index.html`·`js/main.js`·`css/style.css`에 쓰인 글자만 남기고, 쓰는 굵기 범위(400~800)로 줄여 약 100KB 파일을 만듭니다.
+
+```python
+font = TTFont(source_font())
+sub = subset.Subsetter(options)
+sub.populate(text=collect_text())                  # 사이트에 쓰인 글자 + 영문·숫자·문장부호
+sub.subset(font)                                   # 필요한 글자만 남기고
+font = instancer.instantiateVariableFont(font, {'wght': (400, 800)})  # 쓰는 굵기 범위로 줄인다
+font.flavor = 'woff2'
+font.save('fonts/noto-sans-kr.woff2')
+```
