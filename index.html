@@ -13,7 +13,10 @@
 <script>/* 저장된 테마나 기기 설정을 화면을 그리기 전에 적용해 깜빡임을 막는다. */(function(){var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t})()</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@100..900&display=swap" rel="stylesheet"/>
+<!-- 사이트 글꼴은 미리 받아 두어 처음부터 제 글꼴로 그린다(새로고침 때 줄바꿈이 바뀌며 화면이 밀리는 현상 방지). -->
+<link rel="preload" href="fonts/noto-sans-kr.woff2" as="font" type="font/woff2" crossorigin=""/>
+<!-- 구글 글꼴은 사이트 글꼴 파일에 없는 글자를 채우는 용도라 화면 그리기를 막지 않게 불러온다. -->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..800&display=swap" rel="stylesheet" media="print" onload="this.media='all'"/>
 <link href="css/style.css" rel="stylesheet"/>
 <link href="css/dark.css" rel="stylesheet"/>
 <script defer="" src="js/main.js"></script>
