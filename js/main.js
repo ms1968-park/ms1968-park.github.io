@@ -68,3 +68,29 @@ document.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener(
 window.addEventListener('load', () => {
   if (location.hash) cleanUrl();
 }, { once: true });
+
+// 라이트/다크 테마 전환. 처음 값은 <head>의 인라인 스크립트가 정한다(저장된 선택 > 기기 설정).
+const themeToggle = document.querySelector('.theme-toggle');
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(theme){
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = theme;
+  const label = dark ? '라이트 모드 켜기' : '다크 모드 켜기';
+  themeToggle.setAttribute('aria-pressed', String(dark));
+  themeToggle.setAttribute('aria-label', label);
+  themeToggle.title = label;
+  themeMeta.setAttribute('content', dark ? '#111822' : '#18283d');
+}
+applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+themeToggle.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem('theme', next); } catch (e) {}
+});
+// 직접 고른 적이 없으면 기기 설정이 바뀔 때 따라간다.
+systemDark.addEventListener('change', event => {
+  let saved = null;
+  try { saved = localStorage.getItem('theme'); } catch (e) {}
+  if (saved !== 'light' && saved !== 'dark') applyTheme(event.matches ? 'dark' : 'light');
+});
