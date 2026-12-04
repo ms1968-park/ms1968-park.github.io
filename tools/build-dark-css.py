@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC, DST = ROOT / 'css/style.css', ROOT / 'css/dark.css'
 PREFIX = 'html[data-theme="dark"]'
 NAVY_HUE = 214 / 360                                        # 무채색 표면·글자에 입힐 남색 기운
+BRAND_WARM = ('.biz-visual',)                               # 실제 브랜드 색이라 따뜻한 색을 유지하는 요소
+KEEP_WARM = False
 NAMED = {'white': '#ffffff', 'black': '#000000'}
 HEX = r'#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b'
 COLOR = re.compile(HEX + r'|\b(?:white|black)\b')
@@ -48,7 +50,10 @@ def bg(c):
     h, l, s, a = hls(c)
     if a and int(a, 16) < 0x99: return c                    # 반투명 오버레이는 그대로
     if l > 0.75:                                            # 흰색·크림·연한 틴트 -> 어두운 표면
-        if s > 0.35: return fmt(h, 0.17, min(s, 0.45), a)    # 색이 있는 연한 배지
+        if s > 0.35:                                         # 색이 있는 연한 배지·박스
+            if 15 <= h * 360 <= 60 and not KEEP_WARM:          # 앰버·베이지 틴트 -> 남색 (갈색으로 보이지 않게)
+                return fmt(NAVY_HUE, 0.19, 0.32, a)
+            return fmt(h, 0.17, min(s, 0.45), a)
         return fmt(NAVY_HUE, max(0.085, min(0.145, 0.145 - (1 - l) * 0.7)), 0.32, a)
     if l > 0.55: return fmt(NAVY_HUE, 0.22, 0.25, a)         # 밝은 회색 칩
     if l < 0.3 and 190 <= h * 360 <= 240:                   # 남색 블록 -> 표면과 구분되게 조금 밝게
@@ -103,6 +108,8 @@ def scope(sel):
     return ','.join(parts)
 
 def convert(body, selector):
+    global KEEP_WARM
+    KEEP_WARM = any(b in selector for b in BRAND_WARM)
     decls = []
     for d in body.split(';'):
         if ':' not in d: continue
