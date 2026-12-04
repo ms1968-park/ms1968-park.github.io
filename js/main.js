@@ -51,6 +51,8 @@ function updateNavigation(){
   const marker = window.innerWidth <= 760 ? 130 : 100;
   let active = 0;
   sections.forEach((section, index) => { if(section.getBoundingClientRect().top <= marker) active=index; });
+  // 마지막 섹션(연락처)은 페이지 끝에 있어 기준선까지 올라오지 못하므로, 맨 아래에 닿으면 강조한다.
+  if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) active = sections.length - 1;
   links.forEach((link,index) => {
     link.classList.toggle('active',index===active);
     if(index===active) link.setAttribute('aria-current','location'); else link.removeAttribute('aria-current');
