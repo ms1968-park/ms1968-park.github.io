@@ -49,14 +49,64 @@ updateNavigation();
 // CSS로 켜 두면 새로고침 때 브라우저가 하는 위치 복원·# 이동까지 애니메이션될 수 있기 때문이다.
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const cleanUrl = () => history.replaceState(history.state, '', location.pathname + location.search);
+
+// 브라우저 기본 부드러운 스크롤은 속도를 정할 수 없어 먼 거리에서 느리게 느껴진다.
+// 그래서 직접 움직인다: 거리에 따라 0.35~0.9초. 출발은 짧게 가속하고,
+// 도착 전에는 길게 천천히 감속해 부드럽게 멈춘다.
+// 이동 중에 방문자가 휠·터치·키보드로 스크롤하면 곧바로 멈추고 방문자에게 맡긴다.
+let scrollAnim = 0;
+const stopScroll = () => { if (scrollAnim) { cancelAnimationFrame(scrollAnim); scrollAnim = 0; } };
+['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(type =>
+  window.addEventListener(type, stopScroll, { passive: true }));
+// CSS의 cubic-bezier(x1, y1, x2, y2)와 같은 곡선. 시간 t(0~1)에 대한 진행률을 돌려준다.
+function cubicBezier(x1, y1, x2, y2){
+  const bez = (a, b, s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  const slope = (a, b, s) => 3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
+  return t => {
+    if (t <= 0 || t >= 1) return t <= 0 ? 0 : 1;
+    let s = t;                                             // 뉴턴법으로 x(s) = t 인 s를 찾는다
+    for (let i = 0; i < 8; i++) {
+      const d = slope(x1, x2, s);
+      if (Math.abs(d) < 1e-6) break;
+      s -= (bez(x1, x2, s) - t) / d;
+    }
+    return bez(y1, y2, Math.min(1, Math.max(0, s)));
+  };
+}
+const ease = cubicBezier(0.3, 0, 0.1, 1);                 // 부드러운 출발, 길고 완만한 도착
+function scrollTargetTop(target){
+  // CSS의 scroll-padding-top(위쪽 여백)과 대상의 scroll-margin-top을 그대로 반영해
+  // 기존 scrollIntoView와 같은 자리에 멈추게 한다.
+  const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+  const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const top = window.scrollY + target.getBoundingClientRect().top - pad - margin;
+  return Math.max(0, Math.min(max, Math.round(top)));
+}
+// 목적지는 매 프레임 다시 잰다. 지나가는 동안 사진이 늦게 불러와져(lazy) 페이지가 길어져도
+// 정확히 목적지에 멈추게 하기 위해서다.
+function scrollToTarget(getTop){
+  stopScroll();
+  const from = window.scrollY;
+  const distance = getTop() - from;
+  if (reduceMotion.matches || Math.abs(distance) < 2) { window.scrollTo(0, getTop()); return; }
+  const duration = Math.min(900, Math.max(350, 350 + Math.abs(distance) * 0.12));
+  let start = 0;
+  const step = now => {
+    if (!start) start = now;
+    const t = Math.min(1, (now - start) / duration);
+    window.scrollTo(0, from + (getTop() - from) * ease(t));
+    scrollAnim = t < 1 ? requestAnimationFrame(step) : 0;
+  };
+  scrollAnim = requestAnimationFrame(step);
+}
+
 document.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', event => {
   const id = decodeURIComponent(link.getAttribute('href').slice(1));
   const target = id && document.getElementById(id);
   if (!target) return;
   event.preventDefault();
-  const behavior = reduceMotion.matches ? 'auto' : 'smooth';
-  if (id === 'header') window.scrollTo({ top: 0, behavior });
-  else target.scrollIntoView({ behavior });
+  scrollToTarget(id === 'header' ? () => 0 : () => scrollTargetTop(target));
   // 기본 앵커 이동처럼 키보드·화면낭독기 포커스도 목적지로 옮긴다.
   if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
   target.focus({ preventScroll: true });
