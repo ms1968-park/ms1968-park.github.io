@@ -9,8 +9,26 @@ menu.addEventListener('click', () => {
   const open = menu.getAttribute('aria-expanded') === 'true';
   menu.setAttribute('aria-expanded', String(!open));
   nav.classList.toggle('open', !open);
+  if (!open) moveIndicator(true);           // 모바일 메뉴를 펼칠 때 강조 막대를 현재 메뉴 자리에 바로 둔다
 });
 const links = [...nav.querySelectorAll('a')];
+// 현재 메뉴 강조 막대: 메뉴마다 따로 칠하는 대신 막대 하나가 다음 메뉴로 미끄러지듯 옮겨 간다.
+// (JS가 없으면 기존처럼 메뉴 자체에 강조가 표시된다.)
+const indicator = document.createElement('span');
+indicator.className = 'nav-indicator';
+indicator.setAttribute('aria-hidden', 'true');
+nav.prepend(indicator);
+nav.classList.add('has-indicator');
+function moveIndicator(instant){
+  const link = nav.querySelector('a.active');
+  if (!link || !link.offsetHeight) return;   // 메뉴가 접혀 있으면(모바일) 펼칠 때 다시 맞춘다
+  if (instant) indicator.classList.remove('ready');
+  indicator.style.transform = `translateY(${link.offsetTop}px)`;
+  indicator.style.height = link.offsetHeight + 'px';
+  indicator.style.left = link.offsetLeft + 'px';
+  indicator.style.width = link.offsetWidth + 'px';
+  if (instant) requestAnimationFrame(() => requestAnimationFrame(() => indicator.classList.add('ready')));
+}
 links.forEach(link => link.addEventListener('click', () => {
   menu.setAttribute('aria-expanded','false');
   nav.classList.remove('open');
@@ -33,13 +51,16 @@ function updateNavigation(){
   const marker = window.innerWidth <= 760 ? 130 : 100;
   let active = 0;
   sections.forEach((section, index) => { if(section.getBoundingClientRect().top <= marker) active=index; });
+  // 마지막 섹션(연락처)은 페이지 끝에 있어 기준선까지 올라오지 못하므로, 맨 아래에 닿으면 강조한다.
+  if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) active = sections.length - 1;
   links.forEach((link,index) => {
     link.classList.toggle('active',index===active);
     if(index===active) link.setAttribute('aria-current','location'); else link.removeAttribute('aria-current');
   });
+  moveIndicator(!indicator.classList.contains('ready'));
 }
 window.addEventListener('scroll',updateNavigation,{passive:true});
-window.addEventListener('resize',updateNavigation);
+window.addEventListener('resize',() => { updateNavigation(); moveIndicator(true); });
 updateNavigation();
 
 // 스크롤 위치 복원은 브라우저 기본 기능에 맡긴다(화면을 그리는 중에 복원되어 깜박임이 없다).
@@ -135,12 +156,97 @@ function applyTheme(theme){
 applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
 themeToggle.addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  applyTheme(next);
+  const swap = () => {
+    applyTheme(next);
+    themeToggle.classList.remove('spin');
+    void themeToggle.offsetWidth;            // 연달아 눌러도 아이콘 회전이 다시 시작되게
+    themeToggle.classList.add('spin');
+  };
+  // 화면 전체를 0.35초 동안 부드럽게 바꾼다(그라데이션까지 자연스럽게 바뀌도록 브라우저의 화면 전환 기능 사용).
+  // 지원하지 않는 브라우저나 '움직임 줄이기' 설정에서는 바로 바뀐다.
+  if (document.startViewTransition && !reduceMotion.matches) document.startViewTransition(swap);
+  else swap();
   try { localStorage.setItem('theme', next); } catch (e) {}
 });
+themeToggle.addEventListener('animationend', () => themeToggle.classList.remove('spin'));
 // 직접 고른 적이 없으면 기기 설정이 바뀔 때 따라간다.
 systemDark.addEventListener('change', event => {
   let saved = null;
   try { saved = localStorage.getItem('theme'); } catch (e) {}
   if (saved !== 'light' && saved !== 'dark') applyTheme(event.matches ? 'dark' : 'light');
 });
+
+// ── 애니메이션: 스크롤 등장 · 숫자 카운트업 · 막대 그래프 차오르기 ──
+// 원칙
+// - 자리는 그대로 두고 투명도와 살짝 위아래 이동만 쓴다(레이아웃이 밀리지 않음).
+// - 새로고침해 보던 위치로 돌아왔을 때 이미 보이는(또는 지나간) 부분은 애니메이션 없이 그대로 보여 준다.
+//   그래서 브라우저가 스크롤 위치 복원을 마친 뒤(load 이후)에 화면 아래쪽에 있는 것만 숨기고 시작한다.
+// - '움직임 줄이기' 설정이면 아무것도 하지 않는다. JS가 꺼져 있어도 내용은 그대로 보인다.
+const REVEAL = '.content-header, .brand-section-head, .brand-card, .metrics > div, .project, .info-card,'
+  + ' .timeline article, .case-title, .editorial-figure, .tech-badge, .workflow li, .process-track > div';
+function countUp(num, delay){
+  const final = num.textContent;
+  const goal = parseFloat(final.replace(/,/g, ''));
+  const comma = final.includes(',');
+  const format = n => (comma ? n.toLocaleString('en-US') : String(n));
+  num.textContent = '0';
+  const duration = 1100;
+  let start = 0;
+  const step = now => {
+    if (!start) start = now + delay;
+    const t = Math.min(1, Math.max(0, (now - start) / duration));
+    num.textContent = t < 1 ? format(Math.round(goal * (1 - Math.pow(1 - t, 3)))) : final;
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function startAnimations(){
+  if (reduceMotion.matches || !('IntersectionObserver' in window)) return;
+  const below = el => el.getBoundingClientRect().top > window.innerHeight;   // 아직 화면 아래에 있는가
+  // 바깥 요소가 이미 대상이면 안쪽은 따로 움직이지 않는다(겹쳐서 두 번 움직이지 않게).
+  const items = [...document.querySelectorAll(REVEAL)]
+    .filter(el => !el.parentElement.closest(REVEAL) && below(el));
+  const bars = [...document.querySelectorAll('.area-bar')].filter(below);
+  items.forEach(el => {
+    el.classList.add('reveal');
+    // 성과 숫자: 최종 숫자 폭을 미리 잡고 오른쪽 정렬해, 숫자가 단위(년+, 평 등) 쪽에 붙어 자라고 단위는 움직이지 않게 한다.
+    const strong = el.matches('.metrics > div') && el.querySelector('strong');
+    const text = strong && strong.firstChild;
+    if (text && text.nodeType === 3 && /\d/.test(text.nodeValue)) {
+      const num = document.createElement('data');
+      num.className = 'count';
+      num.value = text.nodeValue.replace(/,/g, '');
+      num.textContent = text.nodeValue;
+      strong.replaceChild(num, text);
+      num.style.minWidth = num.getBoundingClientRect().width + 'px';
+    }
+  });
+  bars.forEach(el => el.classList.add('reveal-bar'));
+  document.documentElement.classList.add('anim');
+
+  const finish = el => {                     // 끝나면 원래 상태로 돌려 마우스 반응 등 기존 효과와 겹치지 않게
+    el.classList.remove('reveal', 'reveal-bar', 'in');
+    el.style.removeProperty('--d');
+  };
+  const observer = new IntersectionObserver(entries => {
+    const shown = entries.filter(e => e.isIntersecting).map(e => e.target)
+      .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    shown.forEach((watched, i) => {
+      observer.unobserve(watched);
+      // 막대는 폭이 0이라 화면에 들어온 것을 알 수 없으므로 뒤의 회색 트랙을 지켜보고 막대를 움직인다.
+      const el = watched.matches('.bar-track') ? watched.firstElementChild : watched;
+      const delay = Math.min(i, 5) * 80;     // 함께 나타나는 카드는 0.08초 간격으로 차례로
+      el.style.setProperty('--d', delay + 'ms');
+      el.classList.add('in');
+      const num = el.querySelector('data.count');
+      if (num) countUp(num, delay);
+      setTimeout(() => finish(el), delay + 900);
+    });
+  // 위쪽 여백을 아주 크게 잡아, 빠르게 스크롤해 화면을 건너뛰어 지나간 요소도 곧바로 보이게 한다.
+  }, { rootMargin: '100000px 0px -8% 0px' });
+  items.concat(bars.map(bar => bar.parentElement)).forEach(el => observer.observe(el));
+}
+// 스크롤 위치 복원이 끝난 다음(load 직후 두 프레임 뒤)에 시작한다.
+const startAfterRestore = () => requestAnimationFrame(() => requestAnimationFrame(startAnimations));
+if (document.readyState === 'complete') startAfterRestore();
+else window.addEventListener('load', startAfterRestore, { once: true });

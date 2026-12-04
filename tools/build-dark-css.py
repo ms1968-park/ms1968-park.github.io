@@ -143,6 +143,9 @@ extra = (
     f'{PREFIX} .tech-brand[fill="#171717"],{PREFIX} .tech-brand[fill="#24292F"],{PREFIX} .tech-brand[fill="#121212"]{{fill:#e6edf5}}'
     # 밝은 배경의 일러스트가 눈부시지 않게 살짝 낮춤
     f'{PREFIX} img[src$=".svg"]{{filter:brightness(.9)}}'
+    # 흰 박스의 청회색 그라데이션: 자동 변환하면 거의 단색이 되므로 다크용 그라데이션을 직접 지정
+    f'{PREFIX} .panel{{background:linear-gradient(165deg,#192331 0%,#1b2738 45%,#22344c 100%)}}'
+    f'{PREFIX} .hero{{background:linear-gradient(155deg,#192331 0%,#1b2738 45%,#233650 100%)}}'
 )
 header = '/* 자동 생성 파일: 직접 고치지 말고 tools/build-dark-css.py 를 실행하세요. */\n'
 DST.write_text(header + walk(src) + extra + '\n', encoding='utf-8', newline='\n')
